@@ -24,6 +24,7 @@ use crate::schedule::{Schedule, ScheduleInternals as _};
 use crate::session::Drivers;
 use crate::task::Ticks;
 use crate::type_map::TypeMap;
+use crate::validation::ValidationConfig;
 use crate::view::{ViewConfig, ViewConfigInternals as _};
 
 /// Registers services and subsystem definitions, such as routes, commands, and drivers.
@@ -80,6 +81,7 @@ pub struct Registrar {
     pub(crate) logging: LogLayers,
     pub(crate) errors: Errors,
     pub(crate) head: HeadConfig,
+    pub(crate) validation: ValidationConfig,
     pub(crate) auth: crate::auth::AuthConfig,
     pub(crate) commands: Commands,
     pub(crate) schedule: Schedule,
@@ -114,6 +116,7 @@ impl Registrar {
             logging: LogLayers::default(),
             errors: Errors::default(),
             head: HeadConfig::default(),
+            validation: ValidationConfig::default(),
             auth: crate::auth::AuthConfig::default(),
             commands: Commands::default(),
             schedule: Schedule::default(),
@@ -357,6 +360,12 @@ impl Registrar {
     /// application's head callbacks run later, so their settings win.
     pub const fn head(&mut self) -> &mut HeadConfig {
         &mut self.head
+    }
+
+    /// Returns the validation configuration, to translate validation messages. The application's
+    /// validation callbacks run later, so their settings win.
+    pub const fn validation(&mut self) -> &mut ValidationConfig {
+        &mut self.validation
     }
 
     /// Returns the console commands, to register commands. These register before the

@@ -56,6 +56,7 @@ use crate::routing::assets::Assets;
 use crate::routing::{RouteTable, Routing, table};
 use crate::schedule::{Schedule, ScheduleInternals as _};
 use crate::task::Ticks;
+use crate::validation::ValidationConfig;
 use crate::view::{ViewConfig, ViewConfigInternals as _};
 use laravel_cache::cache::DriversInternals as _;
 #[doc(inline)]
@@ -690,6 +691,14 @@ impl ApplicationBuilder {
         self.registration(|app, config| configure(app.head(), config))
     }
 
+    /// Configure validation, such as the language of its messages.
+    ///
+    /// The callback runs after every service provider's registrations and receives the final
+    /// configuration, so its settings win over a package's.
+    pub fn with_validation(self, configure: impl FnOnce(&mut ValidationConfig, &Config) + 'static) -> Self {
+        self.registration(|app, config| configure(app.validation(), config))
+    }
+
     /// Register console commands with the final configuration.
     ///
     /// The callback runs after every service provider's [`register`](ServiceProvider::register)
@@ -1186,6 +1195,7 @@ fn assemble(
         logging: log_layers,
         errors,
         head,
+        validation,
         commands,
         mut parts,
         ..
@@ -1230,6 +1240,7 @@ fn assemble(
         parts.insert(views);
         parts.insert_shared(assets);
         parts.insert(head);
+        parts.insert(validation);
         parts.insert(crate::task::ticks::Ticking::default());
         parts.insert(AuthProblems(auth_problems));
 

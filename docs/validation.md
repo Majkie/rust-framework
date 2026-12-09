@@ -34,6 +34,7 @@
 - [Validating lists](#validating-lists)
     - [Contains and distinct](#contains-and-distinct)
 - [Custom messages and labels](#custom-messages-and-labels)
+    - [Translating messages](#translating-messages)
 - [Custom rules](#custom-rules)
     - [Asynchronous checks](#async-rules)
 - [Testing](#testing)
@@ -1729,6 +1730,38 @@ pub struct StoreTickets {
 ```
 
 The `invalid` message only replaces the message for a value that doesn't fit the field's type. Failures of the rules you declare (`required`, `max_length`, and so on) keep their own messages.
+
+<a name="translating-messages"></a>
+### Translating messages
+
+To show the built-in messages in another language, give validation a translator in `src/app.rs`. Validation calls it with a key each time it writes a message, and keeps the English wording when it returns `None`:
+
+```rust
+use laravel::Application;
+
+Application::configure().with_validation(|validation, _| {
+    validation.translate(|key| match key {
+        "validation.required" => Some("Le champ :attribute est obligatoire.".to_owned()),
+        "validation.attributes.email" => Some("adresse e-mail".to_owned()),
+        _ => None,
+    });
+})
+```
+
+A missing email now reads "Le champ adresse e-mail est obligatoire." The translator runs while the request is handled, so it may choose the language from the request, such as from a value a [middleware](middleware.md) added to the [context](context.md#adding-to-the-context).
+
+The keys are the ones Laravel reads from its `validation` language file:
+
+| Key | Words |
+| --- | --- |
+| `validation.required` | The message of a rule, named as you write it in `#[validate(...)]`. A translated message may use the rule's placeholders |
+| `validation.integer` | The message for a value that doesn't fit the field's type: `string`, `integer`, `numeric`, `boolean`, `array`, `list`, `date`, `datetime`, `uuid`, and so on |
+| `validation.custom.email.required` | The message of a rule for one field, which wins over the rule's own |
+| `validation.attributes.email` | The field's name, which fills in `:attribute`, and `:other` in another field's message |
+
+A field inside a list is keyed with `*` in place of its index, so `validation.attributes.members.*.name` names every member's `name`. A `label`, a `.message(...)`, or an `invalid` message set on the field is still used as written.
+
+A [package](packages.md) may set the translator from its service provider with `app.validation()`, and the application's own `with_validation` wins over it.
 
 <a name="custom-rules"></a>
 ## Custom rules

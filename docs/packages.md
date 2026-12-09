@@ -102,6 +102,7 @@ Inside `register`, `Registrar` exposes builders corresponding to the callbacks i
 | `errors()` | Custom [error](#errors) statuses and renderers | `with_errors` |
 | `logging()` | Custom [`tracing` layers](#logging) | `with_logging` |
 | `head()` | Default [`<head>` tags](head.md) | `with_head` |
+| `validation()` | A [translator](validation.md#translating-messages) for validation messages | `with_validation` |
 | `migrations()` | Package [migrations](#migrations) | `with_migrations` |
 | `sessions()`, `cache()`, `mail()`, `queue()`, `features()` | Custom drivers, like a [session store](session.md#session-stores-of-your-own) or [cache store](cache.md#custom-drivers) | `with_services` |
 

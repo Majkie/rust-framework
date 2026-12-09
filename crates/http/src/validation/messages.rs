@@ -1,3 +1,6 @@
+use std::borrow::Cow;
+
+use super::translation;
 use crate::http::input::InputValue;
 use crate::str::Str;
 
@@ -82,20 +85,26 @@ impl Message {
 
     /// Render the message for the field at `path`. An `overridden` template wins over the message's
     /// own template, except for type-prerequisite failures (`from_type`), which use the field's
-    /// `invalid` message or the default type message instead of a rule-specific message.
+    /// `invalid` message or the default type message instead of a rule-specific message. A built-in
+    /// rule that the field doesn't word itself uses the application's translation, then its default.
     pub(super) fn render(&self, path: &str, presentation: &Presentation, overridden: Option<&str>) -> String {
         let template = match &self.template {
-            Template::Text(text) => overridden.unwrap_or(text),
-            Template::Rule(rule) if self.from_type => presentation.invalid.as_deref().unwrap_or_else(|| default(rule)),
-            Template::Rule(rule) => overridden
-                .or_else(|| {
-                    (*rule == "invalid")
-                        .then_some(presentation.invalid.as_deref())
-                        .flatten()
-                })
-                .unwrap_or_else(|| default(rule)),
+            Template::Text(text) => Cow::Borrowed(overridden.unwrap_or(text)),
+            Template::Rule(rule) => {
+                let invalid = || presentation.invalid.as_deref();
+                let worded = if self.from_type {
+                    invalid()
+                } else {
+                    overridden.or_else(|| (*rule == "invalid").then(invalid).flatten())
+                };
+
+                worded.map_or_else(
+                    || translation::rule(path, rule).map_or(Cow::Borrowed(default(rule)), Cow::Owned),
+                    Cow::Borrowed,
+                )
+            }
         };
-        render(template, path, presentation, &self.replacements)
+        render(&template, path, presentation, &self.replacements)
     }
 }
 
@@ -124,7 +133,7 @@ impl MessageInternals for Message {
 }
 
 fn render(template: &str, path: &str, presentation: &Presentation, replacements: &[(&str, String)]) -> String {
-    let attribute = presentation.label.clone().unwrap_or_else(|| display_name(path));
+    let attribute = presentation.label.clone().unwrap_or_else(|| attribute(path));
     let index = path.split('.').find_map(|part| part.parse::<usize>().ok());
     let mut parameters = Vec::new();
     parameters.push(("attribute", attribute.clone()));
@@ -144,7 +153,12 @@ fn render(template: &str, path: &str, presentation: &Presentation, replacements:
     replace_placeholders(template, &parameters)
 }
 
-pub(super) fn display_name(path: &str) -> String {
+/// The name of the field at `path` in messages: its translation, or else its path in words.
+pub(super) fn attribute(path: &str) -> String {
+    translation::attribute(path).unwrap_or_else(|| display_name(path))
+}
+
+fn display_name(path: &str) -> String {
     if path.split('.').any(|segment| segment.parse::<usize>().is_ok()) {
         path.to_owned()
     } else {

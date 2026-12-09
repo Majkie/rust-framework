@@ -856,3 +856,80 @@ async fn password_fields_take_a_max_bytes_message() {
         json!({"password": ["Use at most 72 bytes."]})
     );
 }
+
+#[derive(Debug, Deserialize, Serialize, Validate)]
+#[validate(anyone)]
+struct Signup {
+    #[validate(required, email)]
+    email: String,
+    #[validate(required.message("Choose a :attribute."))]
+    password: String,
+    #[validate(required, label = "full name")]
+    name: String,
+    #[validate(required_with(email))]
+    phone: Option<String>,
+    #[validate(each(required))]
+    guests: Option<Vec<Option<String>>>,
+    seats: Option<u8>,
+}
+
+fn french() -> Application {
+    Application::configure()
+        .replace_env(Env::default())
+        .with_validation(|validation, _| {
+            validation.translate(|key| {
+                let line = match key {
+                    "validation.required" => "Le champ :attribute est obligatoire.",
+                    "validation.required_with" => "Le champ :attribute est obligatoire quand :values est présent.",
+                    "validation.integer" => "Le champ :attribute doit être un entier.",
+                    "validation.custom.email.required" => "Indiquez votre :attribute.",
+                    "validation.attributes.email" => "adresse e-mail",
+                    "validation.attributes.guests.*" => "invité",
+                    _ => return None,
+                };
+
+                Some(line.to_owned())
+            });
+        })
+        .with_routing(|routing, _| {
+            routing.api(|route: &mut Router| {
+                route.post("/signups", |Valid(input): Valid<Signup>| async { Json(input) });
+            });
+        })
+        .create()
+}
+
+#[tokio::test]
+async fn the_applications_translator_words_rules_and_field_names() {
+    let response = french()
+        .post("/api/signups")
+        .json(json!({"password": "secret", "guests": ["Taylor", ""], "seats": "two"}))
+        .await;
+
+    assert_eq!(
+        response.json()["errors"],
+        json!({
+            "email": ["Indiquez votre adresse e-mail."],
+            "name": ["Le champ full name est obligatoire."],
+            "guests.1": ["Le champ invité est obligatoire."],
+            "seats": ["Le champ seats doit être un entier."]
+        })
+    );
+}
+
+#[tokio::test]
+async fn untranslated_rules_and_messages_on_the_field_keep_their_wording() {
+    let response = french()
+        .post("/api/signups")
+        .json(json!({"email": "taylor", "name": "Taylor"}))
+        .await;
+
+    assert_eq!(
+        response.json()["errors"],
+        json!({
+            "email": ["The adresse e-mail field must be a valid email address."],
+            "password": ["Choose a password."],
+            "phone": ["Le champ phone est obligatoire quand adresse e-mail est présent."]
+        })
+    );
+}

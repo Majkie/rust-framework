@@ -45,6 +45,8 @@ mod request;
 mod responses;
 mod rules;
 mod text;
+mod translation;
+pub use translation::ValidationConfig;
 #[doc(hidden)]
 pub mod typed;
 use messages::Presentation;
@@ -654,15 +656,16 @@ impl std::fmt::Debug for Field<'_> {
 }
 
 impl<'a> Field<'a> {
-    /// Returns the field's label. A field without a label returns its path in words, so
-    /// `lastName` and `last_name` both return `last name`. A path with a list index keeps its
-    /// spelling, such as `members.0.firstName`.
+    /// Returns the field's label. A field without a label returns its
+    /// [translated](ValidationConfig::translate) name, or else its path in words, so `lastName` and
+    /// `last_name` both return `last name`. A path with a list index keeps its spelling, such as
+    /// `members.0.firstName`.
     #[must_use]
     pub fn label(&self) -> String {
         self.presentation
             .label
             .clone()
-            .unwrap_or_else(|| messages::display_name(self.name))
+            .unwrap_or_else(|| messages::attribute(self.name))
     }
 
     /// Returns another field's label. `name` resolves relative to the object that declares this
@@ -671,7 +674,7 @@ impl<'a> Field<'a> {
     pub fn other_label(&self, name: &str) -> String {
         self.rules
             .label_for(name)
-            .unwrap_or_else(|| messages::display_name(&self.qualify(name)))
+            .unwrap_or_else(|| messages::attribute(&self.qualify(name)))
     }
 
     /// Returns an error that rejects this field with a message template.
