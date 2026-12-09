@@ -20,7 +20,7 @@ use self::once::Memos;
 pub use self::once::{once, once_for};
 #[doc(hidden)]
 pub use self::values::Values;
-pub use self::values::{add, add_hidden, all, forget, forget_hidden, get, get_hidden, has};
+pub use self::values::{add, add_hidden, all, forget, forget_hidden, get, get_hidden, has, scope};
 use crate::clock::Clock;
 use crate::config::Config;
 use crate::container::{BuildScope, Services};
@@ -45,6 +45,8 @@ tokio::task_local! {
 #[derive(Clone)]
 pub struct Context {
     state: Arc<State>,
+    /// The values of a [`scope`], which replace the context's own inside it.
+    scoped_values: Option<Arc<Mutex<Arc<Values>>>>,
     building: Option<BuildScope>,
     #[cfg(feature = "database")]
     transaction: Option<crate::db::callbacks::Scope>,
@@ -642,6 +644,7 @@ impl Internals for Context {
                 cold: OnceLock::new(),
                 request,
             }),
+            scoped_values: None,
             building: None,
             #[cfg(feature = "database")]
             transaction: None,
@@ -774,10 +777,13 @@ impl Internals for Context {
     }
 
     fn values(&self) -> Arc<Values> {
-        match self.state.cold.get() {
-            Some(cold) => Arc::clone(&cold.values.lock().unwrap_or_else(PoisonError::into_inner)),
-            None => Arc::clone(&EMPTY_VALUES),
-        }
+        let values = match (&self.scoped_values, self.state.cold.get()) {
+            (Some(scoped), _) => scoped,
+            (None, Some(cold)) => &cold.values,
+            (None, None) => return Arc::clone(&EMPTY_VALUES),
+        };
+
+        Arc::clone(&values.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     fn restore_values(&self, logged: Map<String, Value>, hidden: Map<String, Value>) {

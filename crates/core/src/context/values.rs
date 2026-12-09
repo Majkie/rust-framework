@@ -1,4 +1,4 @@
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -149,6 +149,41 @@ pub fn all() -> Map<String, Value> {
     Context::expect("laravel::context::all()").values().logged.clone()
 }
 
+/// Runs `future` with its own copy of the current context's values, so the values it adds,
+/// replaces, or forgets last only until it finishes.
+///
+/// The code that runs next to the future, and after it, sees the context's values as they were.
+/// Inside the future, log lines carry its values, and a queued job dispatched there starts with
+/// them, as does a task spawned with [`laravel::task::spawn`](crate::task::spawn).
+///
+/// ```no_run
+/// use laravel::context;
+///
+/// # async fn send_invoices(tenant: &str) {}
+/// # async fn example() {
+/// context::add("tenant", "acme");
+///
+/// context::scope(async {
+///     context::add("tenant", "globex");
+///
+///     send_invoices("globex").await;
+/// })
+/// .await;
+///
+/// assert_eq!(context::get::<String>("tenant").as_deref(), Some("acme"));
+/// # }
+/// ```
+///
+/// # Panics
+///
+/// Panics outside the application.
+#[track_caller]
+pub fn scope<F: Future>(future: F) -> impl Future<Output = F::Output> {
+    Context::expect("laravel::context::scope()")
+        .with_own_values()
+        .scope(future)
+}
+
 impl Values {
     pub const fn hidden(&self) -> &Map<String, Value> {
         &self.hidden
@@ -185,9 +220,19 @@ impl Context {
     }
 
     pub(super) fn change_values<R>(&self, change: impl FnOnce(&mut Values) -> R) -> R {
-        let mut values = self.state.cold().values.lock().unwrap_or_else(PoisonError::into_inner);
+        let values = self
+            .scoped_values
+            .as_deref()
+            .unwrap_or_else(|| &self.state.cold().values);
+        let mut values = values.lock().unwrap_or_else(PoisonError::into_inner);
 
         change(Arc::make_mut(&mut values))
+    }
+
+    /// This context with a copy of its values, which changes made through it leave the original's alone.
+    fn with_own_values(mut self) -> Self {
+        self.scoped_values = Some(Arc::new(Mutex::new(self.values())));
+        self
     }
 }
 
@@ -221,6 +266,74 @@ mod tests {
             assert!(!has("user_id"));
             assert_eq!(get_hidden::<String>("token"), None);
         });
+    }
+
+    #[tokio::test]
+    async fn a_scopes_changes_end_with_it() {
+        context()
+            .scope(async {
+                add("tenant", "acme");
+                add("user_id", 42);
+
+                scope(async {
+                    add("tenant", "globex");
+                    add_hidden("token", "secret");
+                    forget("user_id");
+
+                    assert_eq!(get::<String>("tenant").as_deref(), Some("globex"));
+                    assert_eq!(get_hidden::<String>("token").as_deref(), Some("secret"));
+                    assert!(!has("user_id"));
+                })
+                .await;
+
+                assert_eq!(get::<String>("tenant").as_deref(), Some("acme"));
+                assert_eq!(get_hidden::<String>("token"), None);
+                assert!(has("user_id"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn code_that_runs_beside_a_scope_keeps_the_contexts_values() {
+        context()
+            .scope(async {
+                add("tenant", "acme");
+
+                let scoped = scope(async {
+                    add("tenant", "globex");
+                    tokio::task::yield_now().await;
+
+                    get::<String>("tenant")
+                });
+                let beside = async { get::<String>("tenant") };
+
+                let (scoped, beside) = tokio::join!(scoped, beside);
+                assert_eq!(scoped.as_deref(), Some("globex"));
+                assert_eq!(beside.as_deref(), Some("acme"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn a_scope_inside_a_scope_starts_with_the_outer_scopes_values() {
+        context()
+            .scope(async {
+                scope(async {
+                    add("tenant", "acme");
+
+                    scope(async {
+                        assert_eq!(get::<String>("tenant").as_deref(), Some("acme"));
+                        add("tenant", "globex");
+                    })
+                    .await;
+
+                    assert_eq!(get::<String>("tenant").as_deref(), Some("acme"));
+                })
+                .await;
+
+                assert!(!has("tenant"));
+            })
+            .await;
     }
 
     #[test]

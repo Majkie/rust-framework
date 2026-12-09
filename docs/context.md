@@ -3,6 +3,7 @@
 - [Introduction](#introduction)
 - [Adding to the context](#adding-to-the-context)
     - [Hidden values](#hidden-values)
+    - [Scoped values](#scoped-values)
 - [Memoizing with once](#memoizing-with-once)
     - [Keyed values](#keyed-values)
     - [Once closures](#once-closures)
@@ -72,6 +73,28 @@ context::add_hidden("plan", "pro");
 
 let plan: Option<String> = context::get_hidden("plan");
 ```
+
+<a name="scoped-values"></a>
+### Scoped values
+
+Sometimes a value should only apply to part of a request, like the tenant that an administrator sends invoices for. Wrap that work in `context::scope`, which runs a future with its own copy of the context's values. The values that the future adds, replaces, or forgets last only until it finishes:
+
+```rust
+use laravel::context;
+
+context::add("tenant", "acme");
+
+context::scope(async {
+    context::add("tenant", "globex");
+
+    SendInvoices.dispatch().await
+})
+.await?;
+
+let tenant: Option<String> = context::get("tenant"); // Some("acme")
+```
+
+Inside the scope, log lines carry its values, and a queued job dispatched there starts with them, so `SendInvoices` runs for `globex`. Code that runs at the same time as the scope, such as the other future of a `tokio::join!`, keeps seeing the context's own values.
 
 <a name="memoizing-with-once"></a>
 ## Memoizing with once

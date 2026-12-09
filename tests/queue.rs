@@ -140,6 +140,32 @@ async fn the_sync_connection_runs_jobs_in_a_fresh_context_with_the_dispatching_c
 }
 
 #[tokio::test]
+async fn a_job_dispatched_in_a_context_scope_starts_with_the_scopes_values() {
+    let app = configure("sync").create();
+    app.scope(async || {
+        laravel::context::add("tenant", "acme");
+
+        laravel::context::scope(async {
+            laravel::context::add("tenant", "globex");
+
+            ProcessPodcast::new(42).dispatch().await.unwrap();
+        })
+        .await;
+
+        ProcessPodcast::new(43).dispatch().await.unwrap();
+    })
+    .await;
+
+    assert_eq!(
+        records(&app).await,
+        [
+            "processed 42 for \"globex\" on sync/podcasts as attempt 1",
+            "processed 43 for \"acme\" on sync/podcasts as attempt 1",
+        ]
+    );
+}
+
+#[tokio::test]
 async fn sync_failures_run_the_failed_hook_once_and_return_the_error() {
     let app = configure("sync").create();
     let errors = app
